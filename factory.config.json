@@ -4,7 +4,7 @@
   "mutationThreshold": 60,
   "attemptCap": 3,
   "ticketsInFlight": 1,
-  "dailyBudgetUsd": 40,
+  "dailyBudgetUsd": 400,
   "models": {
     "scout": "opus",
     "refine": "opus",
