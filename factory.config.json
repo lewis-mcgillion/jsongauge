@@ -1,0 +1,21 @@
+{
+  "allowlist": ["lewis-mcgillion"],
+  "verifyCommand": "scripts/verify.sh",
+  "mutationThreshold": 60,
+  "attemptCap": 3,
+  "ticketsInFlight": 1,
+  "dailyBudgetUsd": 40,
+  "models": {
+    "scout": "opus",
+    "refine": "opus",
+    "scenario": "opus",
+    "build": "opus",
+    "review": "sonnet",
+    "learn": "sonnet"
+  },
+  "holdoutInstall": ["-e", ".[test]"],
+  "suite": {
+    "manifest": "suite/manifest.json",
+    "everyMinutes": 0.5
+  }
+}

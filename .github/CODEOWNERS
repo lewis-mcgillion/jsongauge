@@ -1,0 +1,6 @@
+# The factory's gates and the public contract. Factory pull requests that touch these wait for the owner.
+/.github/ @lewis-mcgillion
+/.claude/ @lewis-mcgillion
+/CLAUDE.md @lewis-mcgillion
+/factory.config.json @lewis-mcgillion
+/scripts/verify.sh @lewis-mcgillion
