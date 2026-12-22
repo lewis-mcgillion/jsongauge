@@ -66,6 +66,10 @@ def _validate(schema: Any, instance: Any) -> bool:
         # Comparing every pair would take quadratic time.
         if len(set(map(_key, instance))) < len(instance):
             return False
+    if "prefixItems" in schema and _is_type(instance, "array"):
+        # The array may be shorter or longer than the prefix: only positions that both have are checked.
+        if not all(map(_validate, schema["prefixItems"], instance)):
+            return False
     if "items" in schema and _is_type(instance, "array"):
         # `prefixItems` in the same schema covers the items before `start`.
         start = len(schema.get("prefixItems", ()))
