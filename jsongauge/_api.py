@@ -114,6 +114,11 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "required" in schema and _is_type(instance, "object") and not all(name in instance for name in schema["required"]):
         return False
+    if "dependentRequired" in schema and _is_type(instance, "object"):
+        # A list applies only when the instance has the property it is listed under, whatever its value.
+        for name, dependencies in schema["dependentRequired"].items():
+            if name in instance and not all(dependency in instance for dependency in dependencies):
+                return False
     return True
 
 
