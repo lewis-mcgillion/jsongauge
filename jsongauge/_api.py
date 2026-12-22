@@ -75,6 +75,10 @@ def _validate(schema: Any, instance: Any) -> bool:
         start = len(schema.get("prefixItems", ()))
         if not all(_validate(schema["items"], item) for item in instance[start:]):
             return False
+    # With a `minContains` of 0, an array needs no matching item.
+    if "contains" in schema and _is_type(instance, "array") and schema.get("minContains", 1) != 0:
+        if not any(_validate(schema["contains"], item) for item in instance):
+            return False
     return True
 
 
