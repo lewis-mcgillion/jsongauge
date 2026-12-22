@@ -60,6 +60,8 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "minItems" in schema and _is_type(instance, "array") and len(instance) < schema["minItems"]:
         return False
+    if "maxItems" in schema and _is_type(instance, "array") and len(instance) > schema["maxItems"]:
+        return False
     return True
 
 
