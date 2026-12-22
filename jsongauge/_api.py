@@ -96,6 +96,14 @@ def _validate(schema: Any, instance: Any) -> bool:
         for pattern, value in schema["patternProperties"].items():
             if not all(_validate(value, instance[name]) for name in instance if compile_pattern(pattern).search(name)):
                 return False
+    if "additionalProperties" in schema and _is_type(instance, "object"):
+        # Compiled once here because the schema may have more patterns than the cache holds.
+        patterns = [compile_pattern(pattern) for pattern in schema.get("patternProperties", ())]
+        for name in instance.keys() - schema.get("properties", {}).keys():
+            if any(pattern.search(name) for pattern in patterns):
+                continue
+            if not _validate(schema["additionalProperties"], instance[name]):
+                return False
     if "required" in schema and _is_type(instance, "object") and not all(name in instance for name in schema["required"]):
         return False
     return True
