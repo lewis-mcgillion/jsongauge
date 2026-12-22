@@ -104,6 +104,10 @@ def _validate(schema: Any, instance: Any) -> bool:
                 continue
             if not _validate(schema["additionalProperties"], instance[name]):
                 return False
+    if "propertyNames" in schema and _is_type(instance, "object"):
+        # The schema applies to each name, as a string, and not to the value.
+        if not all(_validate(schema["propertyNames"], name) for name in instance):
+            return False
     if "minProperties" in schema and _is_type(instance, "object") and len(instance) < schema["minProperties"]:
         return False
     if "maxProperties" in schema and _is_type(instance, "object") and len(instance) > schema["maxProperties"]:
