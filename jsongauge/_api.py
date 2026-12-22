@@ -119,6 +119,10 @@ def _validate(schema: Any, instance: Any) -> bool:
         for name, dependencies in schema["dependentRequired"].items():
             if name in instance and not all(dependency in instance for dependency in dependencies):
                 return False
+    if "dependentSchemas" in schema and _is_type(instance, "object"):
+        # The schema applies to the whole object, and not to the value of the property it is listed under.
+        if not all(_validate(value, instance) for name, value in schema["dependentSchemas"].items() if name in instance):
+            return False
     return True
 
 
