@@ -62,6 +62,10 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "maxItems" in schema and _is_type(instance, "array") and len(instance) > schema["maxItems"]:
         return False
+    if "uniqueItems" in schema and schema["uniqueItems"] and _is_type(instance, "array"):
+        # Comparing every pair would take quadratic time.
+        if len(set(map(_key, instance))) < len(instance):
+            return False
     return True
 
 
@@ -89,6 +93,20 @@ def _equal(a: Any, b: Any) -> bool:
     if isinstance(a, dict) and isinstance(b, dict):
         return a.keys() == b.keys() and all(_equal(a[key], b[key]) for key in a)
     return type(a) is type(b) and a == b
+
+
+def _key(value: Any) -> Any:
+    """A hashable stand-in for a JSON value: two values have the same key exactly when they are `_equal`."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if isinstance(value, float) and value.is_integer():
+            value = int(value)
+        # The digits, not the number: Python hashes numbers predictably, so an instance could make them all collide.
+        return float, value.hex() if isinstance(value, float) else hex(value)
+    if isinstance(value, list):
+        return tuple(map(_key, value))
+    if isinstance(value, dict):
+        return frozenset(zip(value, map(_key, value.values())))
+    return value
 
 
 def _is_type(instance: Any, name: str) -> bool:
