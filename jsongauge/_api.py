@@ -81,8 +81,11 @@ def _validate(schema: Any, instance: Any) -> bool:
         # Checked first because `islice` rejects a count larger than any array can hold.
         if len(instance) < needed:
             return False
+        allowed = schema.get("maxContains", len(instance))
+        # The count can stop at the first match past the maximum, or at the minimum when no count is too large.
+        stop = allowed + 1 if allowed < len(instance) else needed
         matches = (item for item in instance if _validate(schema["contains"], item))
-        if sum(1 for _ in islice(matches, int(needed))) < needed:
+        if not needed <= sum(1 for _ in islice(matches, int(stop))) <= allowed:
             return False
     return True
 
