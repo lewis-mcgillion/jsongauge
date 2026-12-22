@@ -34,6 +34,8 @@ def _validate(schema: Any, instance: Any) -> bool:
             return False
     if "enum" in schema and not any(_equal(instance, value) for value in schema["enum"]):
         return False
+    if "const" in schema and not _equal(instance, schema["const"]):
+        return False
     return True
 
 
