@@ -32,7 +32,22 @@ def _validate(schema: Any, instance: Any) -> bool:
             types = [types]
         if not any(_is_type(instance, name) for name in types):
             return False
+    if "enum" in schema and not any(_equal(instance, value) for value in schema["enum"]):
+        return False
     return True
+
+
+def _equal(a: Any, b: Any) -> bool:
+    """Whether two JSON values are equal: booleans never equal numbers, and numbers compare by value."""
+    if isinstance(a, bool) or isinstance(b, bool):
+        return isinstance(a, bool) and isinstance(b, bool) and a == b
+    if isinstance(a, (int, float)) and isinstance(b, (int, float)):
+        return a == b
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, dict) and isinstance(b, dict):
+        return a.keys() == b.keys() and all(_equal(a[key], b[key]) for key in a)
+    return type(a) is type(b) and a == b
 
 
 def _is_type(instance: Any, name: str) -> bool:
