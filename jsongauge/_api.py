@@ -42,6 +42,8 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "maximum" in schema and _is_type(instance, "number") and instance > schema["maximum"]:
         return False
+    if "exclusiveMaximum" in schema and _is_type(instance, "number") and instance >= schema["exclusiveMaximum"]:
+        return False
     return True
 
 
