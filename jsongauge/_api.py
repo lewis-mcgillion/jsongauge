@@ -36,6 +36,8 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "const" in schema and not _equal(instance, schema["const"]):
         return False
+    if "minimum" in schema and _is_type(instance, "number") and instance < schema["minimum"]:
+        return False
     return True
 
 
