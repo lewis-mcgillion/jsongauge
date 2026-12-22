@@ -26,4 +26,28 @@ def _validate(schema: Any, instance: Any) -> bool:
     # A boolean schema: `true` accepts every instance and `false` rejects every instance.
     if schema is True or schema is False:
         return schema
+    if "type" in schema:
+        types = schema["type"]
+        if isinstance(types, str):
+            types = [types]
+        if not any(_is_type(instance, name) for name in types):
+            return False
     return True
+
+
+def _is_type(instance: Any, name: str) -> bool:
+    """Whether `instance` belongs to the JSON type `name`."""
+    if isinstance(instance, bool):
+        return name == "boolean"
+    if isinstance(instance, int):
+        return name in ("integer", "number")
+    if isinstance(instance, float):
+        # From draft6 on, a number with no fractional part is an integer.
+        return name == "number" or (name == "integer" and instance.is_integer())
+    if isinstance(instance, str):
+        return name == "string"
+    if isinstance(instance, dict):
+        return name == "object"
+    if isinstance(instance, list):
+        return name == "array"
+    return instance is None and name == "null"
