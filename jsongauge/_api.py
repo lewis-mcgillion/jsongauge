@@ -58,6 +58,8 @@ def _validate(schema: Any, instance: Any) -> bool:
     # A pattern is not anchored: it may match anywhere in the string.
     if "pattern" in schema and _is_type(instance, "string") and not compile_pattern(schema["pattern"]).search(instance):
         return False
+    if "minItems" in schema and _is_type(instance, "array") and len(instance) < schema["minItems"]:
+        return False
     return True
 
 
