@@ -1,15 +1,19 @@
 """The public entry point. Its signature is the contract in docs/api.md."""
 
 import math
-from collections.abc import Mapping
+import re
+from collections.abc import Generator, Iterable, Mapping
 from fractions import Fraction
-from itertools import islice
 from typing import Any
+from urllib.parse import unquote
 
 from jsongauge._regex import compile_pattern
 
 #: The dialects `is_valid` accepts, oldest first.
 DIALECTS: tuple[str, ...] = ("2020-12",)
+
+#: A check that yields a schema and an instance, is sent whether they are valid, and returns its own result.
+_Check = Generator[tuple[Any, Any], bool, bool]
 
 
 def is_valid(
@@ -27,7 +31,70 @@ def is_valid(
 
 
 def _validate(schema: Any, instance: Any) -> bool:
-    """Whether `instance` is valid against `schema` in the 2020-12 dialect."""
+    """Whether `instance` is valid against `schema` in the 2020-12 dialect.
+
+    A recursive `$ref` goes as deep as the instance does, so the checks in progress are on a list and not on Python's
+    call stack, which has a limit.
+    """
+    stack: list[tuple[_Check, Any, tuple[int, int]]] = []
+    active: set[tuple[int, int]] = set()
+    root = schema
+    while True:
+        key = id(schema), id(instance)
+        if key in active:
+            # A reference loop came back to a check that is still in progress. It adds no constraint.
+            result = True
+        else:
+            # A `$ref` is relative to the nearest enclosing schema with an `$id`.
+            if isinstance(schema, dict) and "$id" in schema:
+                root = schema
+            active.add(key)
+            stack.append((_check(schema, instance, root), root, key))
+            result = None
+        while True:
+            check, root, key = stack[-1]
+            try:
+                schema, instance = check.send(result)
+                break
+            except StopIteration as stop:
+                result = stop.value
+            stack.pop()
+            active.remove(key)
+            if not stack:
+                return result
+
+
+def _resolve(reference: str, root: Any) -> Any:
+    """The schema that `reference` names: `#`, or `#` and a JSON Pointer into `root`."""
+    base, _, fragment = reference.partition("#")
+    first, *tokens = unquote(fragment).split("/")
+    target = None if base or first else root
+    for token in tokens:
+        token = token.replace("~1", "/").replace("~0", "~")
+        if isinstance(target, dict):
+            target = target.get(token)
+        elif isinstance(target, list) and re.fullmatch("0|[1-9][0-9]*", token) and int(token) < len(target):
+            target = target[int(token)]
+        else:
+            target = None
+    if not isinstance(target, (dict, bool)):
+        raise ValueError(f"unsupported reference: {reference!r}")
+    return target
+
+
+def _all(pairs: Iterable[tuple[Any, Any]]) -> _Check:
+    """Whether every pair of a schema and an instance is valid. It stops at the first that is not."""
+    for pair in pairs:
+        if not (yield pair):
+            return False
+    return True
+
+
+def _check(schema: Any, instance: Any, root: Any) -> _Check:
+    """Whether `instance` is valid against `schema`.
+
+    It yields each subschema with the instance to apply it to, and `_validate` sends back whether that is valid.
+    """
     # A boolean schema: `true` accepts every instance and `false` rejects every instance.
     if schema is True or schema is False:
         return schema
@@ -69,32 +136,35 @@ def _validate(schema: Any, instance: Any) -> bool:
             return False
     if "prefixItems" in schema and _is_type(instance, "array"):
         # The array may be shorter or longer than the prefix: only positions that both have are checked.
-        if not all(map(_validate, schema["prefixItems"], instance)):
+        if not (yield from _all(zip(schema["prefixItems"], instance))):
             return False
     if "items" in schema and _is_type(instance, "array"):
         # `prefixItems` in the same schema covers the items before `start`.
         start = len(schema.get("prefixItems", ()))
-        if not all(_validate(schema["items"], item) for item in instance[start:]):
+        if not (yield from _all((schema["items"], item) for item in instance[start:])):
             return False
     if "contains" in schema and _is_type(instance, "array"):
         needed = schema.get("minContains", 1)
-        # Checked first because `islice` rejects a count larger than any array can hold.
-        if len(instance) < needed:
-            return False
         allowed = schema.get("maxContains", len(instance))
         # The count can stop at the first match past the maximum, or at the minimum when no count is too large.
         stop = allowed + 1 if allowed < len(instance) else needed
-        matches = (item for item in instance if _validate(schema["contains"], item))
-        if not needed <= sum(1 for _ in islice(matches, int(stop))) <= allowed:
+        count = 0
+        for item in instance:
+            if count >= stop:
+                break
+            count += yield schema["contains"], item
+        if not needed <= count <= allowed:
             return False
     if "properties" in schema and _is_type(instance, "object"):
         # A property the instance lacks is not checked: only `required` makes one mandatory.
-        if not all(_validate(value, instance[name]) for name, value in schema["properties"].items() if name in instance):
+        properties = schema["properties"].items()
+        if not (yield from _all((value, instance[name]) for name, value in properties if name in instance)):
             return False
     if "patternProperties" in schema and _is_type(instance, "object"):
         # Every pattern that matches a name applies to it, whether or not `properties` names it too.
         for pattern, value in schema["patternProperties"].items():
-            if not all(_validate(value, instance[name]) for name in instance if compile_pattern(pattern).search(name)):
+            matches = ((value, instance[name]) for name in instance if compile_pattern(pattern).search(name))
+            if not (yield from _all(matches)):
                 return False
     if "additionalProperties" in schema and _is_type(instance, "object"):
         # Compiled once here because the schema may have more patterns than the cache holds.
@@ -102,11 +172,11 @@ def _validate(schema: Any, instance: Any) -> bool:
         for name in instance.keys() - schema.get("properties", {}).keys():
             if any(pattern.search(name) for pattern in patterns):
                 continue
-            if not _validate(schema["additionalProperties"], instance[name]):
+            if not (yield schema["additionalProperties"], instance[name]):
                 return False
     if "propertyNames" in schema and _is_type(instance, "object"):
         # The schema applies to each name, as a string, and not to the value.
-        if not all(_validate(schema["propertyNames"], name) for name in instance):
+        if not (yield from _all((schema["propertyNames"], name) for name in instance)):
             return False
     if "minProperties" in schema and _is_type(instance, "object") and len(instance) < schema["minProperties"]:
         return False
@@ -121,21 +191,32 @@ def _validate(schema: Any, instance: Any) -> bool:
                 return False
     if "dependentSchemas" in schema and _is_type(instance, "object"):
         # The schema applies to the whole object, and not to the value of the property it is listed under.
-        if not all(_validate(value, instance) for name, value in schema["dependentSchemas"].items() if name in instance):
+        dependents = schema["dependentSchemas"].items()
+        if not (yield from _all((value, instance) for name, value in dependents if name in instance)):
             return False
     # The keywords from here on apply to an instance of any type, so there is no type check.
-    if "allOf" in schema and not all(_validate(value, instance) for value in schema["allOf"]):
+    if "$ref" in schema and not (yield _resolve(schema["$ref"], root), instance):
         return False
-    if "anyOf" in schema and not any(_validate(value, instance) for value in schema["anyOf"]):
+    if "allOf" in schema and not (yield from _all((value, instance) for value in schema["allOf"])):
         return False
-    if "oneOf" in schema and sum(_validate(value, instance) for value in schema["oneOf"]) != 1:
-        return False
-    if "not" in schema and _validate(schema["not"], instance):
+    if "anyOf" in schema:
+        for value in schema["anyOf"]:
+            if (yield value, instance):
+                break
+        else:
+            return False
+    if "oneOf" in schema:
+        accepted = 0
+        for value in schema["oneOf"]:
+            accepted += yield value, instance
+        if accepted != 1:
+            return False
+    if "not" in schema and (yield schema["not"], instance):
         return False
     if "if" in schema:
         # `if` only picks the branch. Without an `if`, `then` and `else` are ignored.
-        branch = "then" if _validate(schema["if"], instance) else "else"
-        if branch in schema and not _validate(schema[branch], instance):
+        branch = "then" if (yield schema["if"], instance) else "else"
+        if branch in schema and not (yield schema[branch], instance):
             return False
     return True
 
