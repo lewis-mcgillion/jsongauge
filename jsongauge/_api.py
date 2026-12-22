@@ -48,6 +48,9 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "multipleOf" in schema and _is_type(instance, "number") and not _is_multiple(instance, schema["multipleOf"]):
         return False
+    # The specification measures a string in Unicode code points, which is what `len` counts.
+    if "minLength" in schema and _is_type(instance, "string") and len(instance) < schema["minLength"]:
+        return False
     return True
 
 
