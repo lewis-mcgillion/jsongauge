@@ -1,6 +1,8 @@
 """The public entry point. Its signature is the contract in docs/api.md."""
 
+import math
 from collections.abc import Mapping
+from fractions import Fraction
 from typing import Any
 
 #: The dialects `is_valid` accepts, oldest first.
@@ -44,7 +46,22 @@ def _validate(schema: Any, instance: Any) -> bool:
         return False
     if "exclusiveMaximum" in schema and _is_type(instance, "number") and instance >= schema["exclusiveMaximum"]:
         return False
+    if "multipleOf" in schema and _is_type(instance, "number") and not _is_multiple(instance, schema["multipleOf"]):
+        return False
     return True
+
+
+def _is_multiple(number: int | float, divisor: int | float) -> bool:
+    """Whether `number` is an integer multiple of `divisor`, computed exactly on their decimal values."""
+    if any(isinstance(value, float) and not math.isfinite(value) for value in (number, divisor)):
+        # A JSON number beyond the float range parses as infinity. Only 0 is known to be a multiple then.
+        return number == 0
+    return _exact(number) % _exact(divisor) == 0
+
+
+def _exact(number: int | float) -> Fraction:
+    """The decimal value of `number`: `0.1` is one tenth, not the nearest binary fraction."""
+    return Fraction(repr(number)) if isinstance(number, float) else Fraction(number)
 
 
 def _equal(a: Any, b: Any) -> bool:
