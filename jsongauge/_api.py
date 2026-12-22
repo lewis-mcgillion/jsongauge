@@ -3,6 +3,7 @@
 import math
 from collections.abc import Mapping
 from fractions import Fraction
+from itertools import islice
 from typing import Any
 
 from jsongauge._regex import compile_pattern
@@ -75,9 +76,13 @@ def _validate(schema: Any, instance: Any) -> bool:
         start = len(schema.get("prefixItems", ()))
         if not all(_validate(schema["items"], item) for item in instance[start:]):
             return False
-    # With a `minContains` of 0, an array needs no matching item.
-    if "contains" in schema and _is_type(instance, "array") and schema.get("minContains", 1) != 0:
-        if not any(_validate(schema["contains"], item) for item in instance):
+    if "contains" in schema and _is_type(instance, "array"):
+        needed = schema.get("minContains", 1)
+        # Checked first because `islice` rejects a count larger than any array can hold.
+        if len(instance) < needed:
+            return False
+        matches = (item for item in instance if _validate(schema["contains"], item))
+        if sum(1 for _ in islice(matches, int(needed))) < needed:
             return False
     return True
 
