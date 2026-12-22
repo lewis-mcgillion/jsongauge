@@ -91,6 +91,11 @@ def _validate(schema: Any, instance: Any) -> bool:
         # A property the instance lacks is not checked: only `required` makes one mandatory.
         if not all(_validate(value, instance[name]) for name, value in schema["properties"].items() if name in instance):
             return False
+    if "patternProperties" in schema and _is_type(instance, "object"):
+        # Every pattern that matches a name applies to it, whether or not `properties` names it too.
+        for pattern, value in schema["patternProperties"].items():
+            if not all(_validate(value, instance[name]) for name in instance if compile_pattern(pattern).search(name)):
+                return False
     if "required" in schema and _is_type(instance, "object") and not all(name in instance for name in schema["required"]):
         return False
     return True
