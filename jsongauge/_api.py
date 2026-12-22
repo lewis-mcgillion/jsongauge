@@ -51,6 +51,8 @@ def _validate(schema: Any, instance: Any) -> bool:
     # The specification measures a string in Unicode code points, which is what `len` counts.
     if "minLength" in schema and _is_type(instance, "string") and len(instance) < schema["minLength"]:
         return False
+    if "maxLength" in schema and _is_type(instance, "string") and len(instance) > schema["maxLength"]:
+        return False
     return True
 
 
