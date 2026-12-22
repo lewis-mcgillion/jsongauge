@@ -106,6 +106,8 @@ def _validate(schema: Any, instance: Any) -> bool:
                 return False
     if "minProperties" in schema and _is_type(instance, "object") and len(instance) < schema["minProperties"]:
         return False
+    if "maxProperties" in schema and _is_type(instance, "object") and len(instance) > schema["maxProperties"]:
+        return False
     if "required" in schema and _is_type(instance, "object") and not all(name in instance for name in schema["required"]):
         return False
     return True
