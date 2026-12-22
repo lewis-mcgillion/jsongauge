@@ -87,6 +87,10 @@ def _validate(schema: Any, instance: Any) -> bool:
         matches = (item for item in instance if _validate(schema["contains"], item))
         if not needed <= sum(1 for _ in islice(matches, int(stop))) <= allowed:
             return False
+    if "properties" in schema and _is_type(instance, "object"):
+        # A property the instance lacks is not checked: only `required` makes one mandatory.
+        if not all(_validate(value, instance[name]) for name, value in schema["properties"].items() if name in instance):
+            return False
     if "required" in schema and _is_type(instance, "object") and not all(name in instance for name in schema["required"]):
         return False
     return True
