@@ -5,7 +5,7 @@ import re
 from collections.abc import Generator, Iterable, Mapping
 from fractions import Fraction
 from typing import Any
-from urllib.parse import unquote
+from urllib.parse import unquote, urljoin
 
 from jsongauge._regex import compile_pattern
 
@@ -14,6 +14,9 @@ DIALECTS: tuple[str, ...] = ("2020-12",)
 
 #: A check that yields a schema and an instance, is sent whether they are valid, and returns its own result.
 _Check = Generator[tuple[Any, Any], bool, bool]
+
+#: What a reference is relative to: a base URI, and the schema that has it.
+_Scope = tuple[str, Any]
 
 
 def is_valid(
@@ -27,32 +30,35 @@ def is_valid(
     """Whether `instance` is valid against `schema`. See docs/api.md."""
     if dialect not in DIALECTS:
         raise ValueError(f"unsupported dialect: {dialect!r}")
-    return _validate(schema, instance)
+    return _validate(schema, instance, _documents(schema, resources or {}))
 
 
-def _validate(schema: Any, instance: Any) -> bool:
+def _validate(schema: Any, instance: Any, documents: dict[str, _Scope]) -> bool:
     """Whether `instance` is valid against `schema` in the 2020-12 dialect.
 
     A recursive `$ref` goes as deep as the instance does, so the checks in progress are on a list and not on Python's
     call stack, which has a limit.
     """
-    stack: list[tuple[_Check, Any, tuple[int, int]]] = []
-    active: set[tuple[int, int]] = set()
-    root = schema
+    stack: list[tuple[_Check, _Scope, tuple[int, int, str]]] = []
+    active: set[tuple[int, int, str]] = set()
+    scope = documents[""]
     while True:
-        key = id(schema), id(instance)
+        if isinstance(schema, str):
+            schema, scope = _resolve(schema, scope, documents)
+        # A `$ref` is relative to the nearest enclosing schema with an `$id`. The scope at that schema has it already.
+        if schema is not scope[1] and isinstance(schema, dict) and "$id" in schema:
+            scope = _base(scope[0], schema), schema
+        # The same schema object may be in use under two base URIs, where its references differ.
+        key = id(schema), id(instance), scope[0]
         if key in active:
             # A reference loop came back to a check that is still in progress. It adds no constraint.
             result = True
         else:
-            # A `$ref` is relative to the nearest enclosing schema with an `$id`.
-            if isinstance(schema, dict) and "$id" in schema:
-                root = schema
             active.add(key)
-            stack.append((_check(schema, instance, root), root, key))
+            stack.append((_check(schema, instance), scope, key))
             result = None
         while True:
-            check, root, key = stack[-1]
+            check, scope, key = stack[-1]
             try:
                 schema, instance = check.send(result)
                 break
@@ -64,11 +70,32 @@ def _validate(schema: Any, instance: Any) -> bool:
                 return result
 
 
-def _resolve(reference: str, root: Any) -> Any:
-    """The schema that `reference` names: `#`, or `#` and a JSON Pointer into `root`."""
-    base, _, fragment = reference.partition("#")
+def _base(uri: str, schema: Any) -> str:
+    """The base URI of `schema` when `uri` is the one around it: its `$id`, which may be relative to `uri`."""
+    if isinstance(schema, dict) and "$id" in schema:
+        return urljoin(uri, schema["$id"].partition("#")[0])
+    return uri
+
+
+def _documents(schema: Any, resources: Mapping[str, Any]) -> dict[str, _Scope]:
+    """The scope at the top of each document, by URI. `schema` is at the empty URI."""
+    documents: dict[str, _Scope] = {}
+    for uri, document in [*resources.items(), ("", schema)]:
+        scope = _base(uri, document), document
+        # A document is also found by its `$id`, unless that is the URI of another one.
+        documents.setdefault(scope[0], scope)
+        documents[uri] = scope
+    return documents
+
+
+def _resolve(reference: str, scope: _Scope, documents: dict[str, _Scope]) -> tuple[Any, _Scope]:
+    """The schema that `reference` names, a document or a JSON Pointer into one, and the scope it is in."""
+    uri, _, fragment = reference.partition("#")
+    uri = urljoin(scope[0], uri)
+    if uri != scope[0]:
+        scope = documents.get(uri, (uri, None))
     first, *tokens = unquote(fragment).split("/")
-    target = None if base or first else root
+    target = None if first else scope[1]
     for token in tokens:
         token = token.replace("~1", "/").replace("~0", "~")
         if isinstance(target, dict):
@@ -79,7 +106,7 @@ def _resolve(reference: str, root: Any) -> Any:
             target = None
     if not isinstance(target, (dict, bool)):
         raise ValueError(f"unsupported reference: {reference!r}")
-    return target
+    return target, scope
 
 
 def _all(pairs: Iterable[tuple[Any, Any]]) -> _Check:
@@ -90,10 +117,11 @@ def _all(pairs: Iterable[tuple[Any, Any]]) -> _Check:
     return True
 
 
-def _check(schema: Any, instance: Any, root: Any) -> _Check:
+def _check(schema: Any, instance: Any) -> _Check:
     """Whether `instance` is valid against `schema`.
 
-    It yields each subschema with the instance to apply it to, and `_validate` sends back whether that is valid.
+    It yields each subschema, or the text of a reference to one, with the instance to apply it to. `_validate` sends
+    back whether that is valid.
     """
     # A boolean schema: `true` accepts every instance and `false` rejects every instance.
     if schema is True or schema is False:
@@ -195,7 +223,7 @@ def _check(schema: Any, instance: Any, root: Any) -> _Check:
         if not (yield from _all((value, instance) for name, value in dependents if name in instance)):
             return False
     # The keywords from here on apply to an instance of any type, so there is no type check.
-    if "$ref" in schema and not (yield _resolve(schema["$ref"], root), instance):
+    if "$ref" in schema and not (yield schema["$ref"], instance):
         return False
     if "allOf" in schema and not (yield from _all((value, instance) for value in schema["allOf"])):
         return False
