@@ -123,6 +123,9 @@ def _validate(schema: Any, instance: Any) -> bool:
         # The schema applies to the whole object, and not to the value of the property it is listed under.
         if not all(_validate(value, instance) for name, value in schema["dependentSchemas"].items() if name in instance):
             return False
+    # `allOf` applies to an instance of any type, so there is no type check here.
+    if "allOf" in schema and not all(_validate(value, instance) for value in schema["allOf"]):
+        return False
     return True
 
 
