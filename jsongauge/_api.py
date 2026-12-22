@@ -5,6 +5,8 @@ from collections.abc import Mapping
 from fractions import Fraction
 from typing import Any
 
+from jsongauge._regex import compile_pattern
+
 #: The dialects `is_valid` accepts, oldest first.
 DIALECTS: tuple[str, ...] = ("2020-12",)
 
@@ -52,6 +54,9 @@ def _validate(schema: Any, instance: Any) -> bool:
     if "minLength" in schema and _is_type(instance, "string") and len(instance) < schema["minLength"]:
         return False
     if "maxLength" in schema and _is_type(instance, "string") and len(instance) > schema["maxLength"]:
+        return False
+    # A pattern is not anchored: it may match anywhere in the string.
+    if "pattern" in schema and _is_type(instance, "string") and not compile_pattern(schema["pattern"]).search(instance):
         return False
     return True
 
